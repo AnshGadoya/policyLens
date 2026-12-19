@@ -13,6 +13,7 @@ import {
 export default function App() {
   const [view, setView] = useState("upload"); // 'upload' | 'chat'
   const [policies, setPolicies] = useState([]);
+  const [policiesLoading, setPoliciesLoading] = useState(true);
   const [selectedPolicy, setSelectedPolicy] = useState(null);
   const [newPolicyIds, setNewPolicyIds] = useState([]);
   const [localFileUrls, setLocalFileUrls] = useState({});
@@ -31,6 +32,9 @@ export default function App() {
       })
       .catch((err) => {
         console.error("Could not load policies:", err);
+      })
+      .finally(() => {
+        setPoliciesLoading(false);
       });
   }, []);
 
@@ -215,6 +219,7 @@ export default function App() {
                   onFilesSelected={handleFilesSelected}
                   uploadPhase={uploadPhase}
                   policies={policies}
+                  policiesLoading={policiesLoading}
                   selectedPolicyId={selectedPolicy?.id}
                   newPolicyIds={newPolicyIds}
                   onSelectPolicy={handleSelectPolicy}

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   FileText,
+  Loader2,
   MessageSquareText,
   Sparkles,
   Trash2,
@@ -48,6 +49,7 @@ export default function CloudDropzone({
   onFilesSelected,
   uploadPhase, // 'idle' | 'uploading' | 'done'
   policies,
+  policiesLoading = false,
   selectedPolicyId,
   newPolicyIds,
   onSelectPolicy,
@@ -202,9 +204,16 @@ export default function CloudDropzone({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-slate-800">Recent Policies</h3>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-              {policies.length}
-            </span>
+            {policiesLoading ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Loading...
+              </span>
+            ) : (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                {policies.length}
+              </span>
+            )}
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700">
             <Sparkles className="h-3 w-3 text-sky-500" />
@@ -212,7 +221,26 @@ export default function CloudDropzone({
           </span>
         </div>
 
-        {policies.length === 0 ? (
+        {policiesLoading ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="flex animate-pulse flex-col justify-between rounded-xl border border-slate-200/70 bg-slate-50/70 p-3.5"
+              >
+                <div className="h-9 w-9 rounded-lg bg-slate-200/80" />
+                <div className="mt-3 space-y-2">
+                  <div className="h-3.5 w-3/4 rounded bg-slate-200/80" />
+                  <div className="h-2.5 w-1/3 rounded bg-slate-200/60" />
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-slate-200/60 pt-2.5">
+                  <div className="h-3 w-14 rounded bg-sky-100" />
+                  <div className="h-3 w-3 rounded-full bg-sky-100" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : policies.length === 0 ? (
           <p className="py-4 text-center text-xs text-slate-400">
             No policies uploaded yet. Drop a PDF above to get started.
           </p>
