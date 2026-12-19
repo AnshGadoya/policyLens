@@ -147,9 +147,18 @@ function CitedAnswerText({ text, onSelectPage }) {
   );
 }
 
+function loadSavedMessages(policyId) {
+  try {
+    const raw = localStorage.getItem(`policylens_chat_${policyId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function PolicyChatView({ policy, localFileUrl, onBack }) {
   const [rightTab, setRightTab] = useState("chat"); // 'chat' | 'brief'
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => loadSavedMessages(policy.id));
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [activePage, setActivePage] = useState(1);
@@ -158,6 +167,24 @@ export default function PolicyChatView({ policy, localFileUrl, onBack }) {
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState(null);
   const bottomRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`policylens_chat_${policy.id}`, JSON.stringify(messages));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [policy.id, messages]);
+
+  const handleClearChat = () => {
+    setMessages([]);
+    setActiveCitations([]);
+    try {
+      localStorage.removeItem(`policylens_chat_${policy.id}`);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleGenerateBrief = async () => {
     if (briefLoading) return;
@@ -373,6 +400,15 @@ export default function PolicyChatView({ policy, localFileUrl, onBack }) {
                 Am I Covered?
               </button>
             </div>
+            {rightTab === "chat" && messages.length > 0 && !isStreaming && (
+              <button
+                type="button"
+                onClick={handleClearChat}
+                className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                Clear chat
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2 rounded-2xl border border-amber-200/70 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-800">

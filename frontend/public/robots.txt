@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://policylens-bwq.pages.dev/sitemap.xml

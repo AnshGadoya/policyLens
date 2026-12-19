@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, MessageSquareText, Shield, UploadCloud } from "lucide-react";
+import { ArrowLeftRight, MessageSquareText, Shield, UploadCloud, X } from "lucide-react";
 import CloudDropzone from "./components/CloudDropzone";
 import UploadQueuePanel from "./components/UploadQueuePanel";
 import PolicyChatView from "./components/PolicyChatView";
@@ -7,6 +7,7 @@ import ComparePoliciesView from "./components/ComparePoliciesView";
 import {
   deletePolicy,
   fetchPolicies,
+  loadSamplePolicy,
   uploadPolicyWithProgress,
 } from "./lib/api";
 
@@ -14,12 +15,14 @@ export default function App() {
   const [view, setView] = useState("upload"); // 'upload' | 'chat'
   const [policies, setPolicies] = useState([]);
   const [policiesLoading, setPoliciesLoading] = useState(true);
+  const [sampleLoading, setSampleLoading] = useState(false);
   const [selectedPolicy, setSelectedPolicy] = useState(null);
   const [newPolicyIds, setNewPolicyIds] = useState([]);
   const [localFileUrls, setLocalFileUrls] = useState({});
   const [queue, setQueue] = useState([]);
   const [uploadPhase, setUploadPhase] = useState("idle"); // 'idle' | 'uploading' | 'done'
   const [autoOpenChat, setAutoOpenChat] = useState(false);
+  const [infoModal, setInfoModal] = useState(null); // 'privacy' | 'disclaimer' | 'about' | null
   const controllersRef = useRef({});
 
   useEffect(() => {
@@ -136,6 +139,28 @@ export default function App() {
     setView("chat");
   };
 
+  const handleLoadSample = async () => {
+    if (sampleLoading) return;
+    setSampleLoading(true);
+    try {
+      const result = await loadSamplePolicy();
+      const policyRecord = {
+        id: result.policy_id,
+        filename: result.filename,
+        page_count: result.page_count,
+        created_at: new Date().toISOString(),
+      };
+      setPolicies((prev) => [policyRecord, ...prev]);
+      setNewPolicyIds((prev) => [result.policy_id, ...prev]);
+      setSelectedPolicy(policyRecord);
+      setView("chat");
+    } catch (err) {
+      console.error("Failed to load sample policy:", err);
+    } finally {
+      setSampleLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F5F7FB]">
       {/* Top Navbar */}
@@ -220,6 +245,8 @@ export default function App() {
                   uploadPhase={uploadPhase}
                   policies={policies}
                   policiesLoading={policiesLoading}
+                  sampleLoading={sampleLoading}
+                  onLoadSample={handleLoadSample}
                   selectedPolicyId={selectedPolicy?.id}
                   newPolicyIds={newPolicyIds}
                   onSelectPolicy={handleSelectPolicy}
@@ -246,12 +273,110 @@ export default function App() {
           />
         ) : selectedPolicy ? (
           <PolicyChatView
+            key={selectedPolicy.id}
             policy={selectedPolicy}
             localFileUrl={localFileUrls[selectedPolicy.id]}
             onBack={() => setView("upload")}
           />
         ) : null}
       </main>
+
+      {/* Footer */}
+      <footer className="mt-10 border-t border-slate-200/70 bg-white/60 py-5">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-slate-400 sm:flex-row sm:px-6">
+          <p>
+            PolicyLens · AI answers are for reading convenience only, not legal or insurance advice.
+          </p>
+          <div className="flex items-center gap-4 font-medium text-slate-500">
+            <button
+              type="button"
+              onClick={() => setInfoModal("about")}
+              className="cursor-pointer transition hover:text-slate-800"
+            >
+              About
+            </button>
+            <button
+              type="button"
+              onClick={() => setInfoModal("privacy")}
+              className="cursor-pointer transition hover:text-slate-800"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => setInfoModal("disclaimer")}
+              className="cursor-pointer transition hover:text-slate-800"
+            >
+              Disclaimer
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      {/* Info Modal */}
+      {infoModal && (
+        <div
+          onClick={() => setInfoModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                {infoModal === "privacy"
+                  ? "Privacy Policy"
+                  : infoModal === "disclaimer"
+                    ? "Disclaimer & Terms"
+                    : "About PolicyLens"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setInfoModal(null)}
+                className="cursor-pointer rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-600">
+              {infoModal === "privacy" ? (
+                <>
+                  <p>
+                    Each browser receives a private session ID stored locally in{" "}
+                    <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">localStorage</code>.
+                    Other visitors cannot view, query, or delete your uploaded policy PDFs.
+                  </p>
+                  <p>
+                    You can delete any uploaded policy at any time using the trash icon on its
+                    card, which removes all stored text chunks and embeddings from the database.
+                  </p>
+                </>
+              ) : infoModal === "disclaimer" ? (
+                <>
+                  <p>
+                    PolicyLens uses Retrieval-Augmented Generation (RAG) to summarize and answer
+                    questions strictly from the PDF you upload, with page-level citations.
+                  </p>
+                  <p>
+                    Outputs are an AI-generated reading aid only and do not constitute legal,
+                    medical, financial, or insurance advice. Always verify critical terms against
+                    your official policy document or insurer.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    PolicyLens helps policyholders understand dense insurance and legal PDFs in
+                    plain English—with instant Q&A, clickable page citations, 4-part summaries,
+                    coverage scenario checks, and side-by-side policy comparisons.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

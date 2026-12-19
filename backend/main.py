@@ -1,6 +1,7 @@
 """FastAPI entrypoint for PolicyLens backend."""
 
 from typing import List, Optional
+import fitz
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -109,6 +110,88 @@ def list_policies(
             PolicySummary(id=r[0], filename=r[1], page_count=r[2], created_at=r[3])
             for r in rows
         ]
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+def _build_sample_policy_pdf() -> bytes:
+    """Create a realistic 3-page sample health policy PDF in memory for instant demos."""
+    pages_content = [
+        (
+            "SampleCare Health Shield Policy\n"
+            "Page 1 - Coverage Overview & Hospitalization\n\n"
+            "1. Inpatient Hospitalization: We cover medically necessary hospitalization "
+            "lasting at least 24 consecutive hours due to illness or accidental injury, "
+            "up to the annual Sum Insured of $50,000.\n\n"
+            "2. Room Rent & ICU Limits: Standard single private room charges are covered "
+            "up to 1.5% of Sum Insured per day ($750/day). Intensive Care Unit (ICU) "
+            "charges are covered up to 3% of Sum Insured per day ($1,500/day).\n\n"
+            "3. Daycare Procedures: Over 140 listed daycare surgeries (such as cataract "
+            "surgery, dialysis, and chemotherapy) requiring less than 24 hours of "
+            "hospitalization are covered in full.\n\n"
+            "4. Emergency Ambulance: Road ambulance expenses up to $300 per hospitalization "
+            "are covered when transporting the insured to the nearest network hospital."
+        ),
+        (
+            "SampleCare Health Shield Policy\n"
+            "Page 2 - Waiting Periods & Key Exclusions\n\n"
+            "5. Initial Waiting Period: A 30-day initial waiting period applies from the "
+            "policy start date for all illnesses, except accidental injuries which are "
+            "covered from Day 1.\n\n"
+            "6. Pre-Existing Diseases (PED): Any pre-existing medical condition diagnosed "
+            "or treated within 48 months prior to policy inception has a 24-month waiting period.\n\n"
+            "7. Specific Illness Waiting Period: Hernia, knee replacement, and kidney stones "
+            "carry a 12-month waiting period.\n\n"
+            "8. Permanent Exclusions: Cosmetic or plastic surgery (unless required due to "
+            "accident), routine dental or vision checkups, experimental treatments, and "
+            "injuries from self-harm or substance abuse are excluded."
+        ),
+        (
+            "SampleCare Health Shield Policy\n"
+            "Page 3 - Claim Process & Required Documents\n\n"
+            "9. Cashless Claims: Present your PolicyLens Health ID Card at any network "
+            "hospital desk at least 48 hours before planned admission, or within 24 hours "
+            "for emergency admission.\n\n"
+            "10. Reimbursement Claims: Submit claim forms within 15 days of discharge "
+            "along with: (a) Original itemized hospital bills and payment receipts, "
+            "(b) Signed discharge summary, (c) Diagnostic lab and radiology reports, and "
+            "(d) Attending doctor's prescriptions.\n\n"
+            "11. Deductible & Co-Pay: A $250 annual deductible applies to reimbursement "
+            "claims. Senior citizens aged 65+ have a 10% co-payment on each claim."
+        ),
+    ]
+    doc = fitz.open()
+    for text in pages_content:
+        page = doc.new_page()
+        page.insert_text((50, 60), text, fontsize=11)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return pdf_bytes
+
+
+@app.post("/policies/sample")
+def upload_sample_policy(
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
+) -> dict:
+    """Index a built-in 3-page sample policy so new visitors can test PolicyLens immediately."""
+    session_id = (x_session_id or "").strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Missing X-Session-Id header.")
+
+    try:
+        pdf_bytes = _build_sample_policy_pdf()
+        return ingest_pdf(
+            filename="SampleCare_Health_Shield_Policy.pdf",
+            pdf_bytes=pdf_bytes,
+            session_id=session_id,
+        )
+    except genai_errors.ClientError as exc:
+        if exc.code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit reached. Please wait a moment and try again.",
+            ) from exc
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

@@ -50,6 +50,8 @@ export default function CloudDropzone({
   uploadPhase, // 'idle' | 'uploading' | 'done'
   policies,
   policiesLoading = false,
+  sampleLoading = false,
+  onLoadSample,
   selectedPolicyId,
   newPolicyIds,
   onSelectPolicy,
@@ -215,10 +217,29 @@ export default function CloudDropzone({
               </span>
             )}
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700">
-            <Sparkles className="h-3 w-3 text-sky-500" />
-            Select a policy to chat or summarize
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700">
+              <Sparkles className="h-3 w-3 text-sky-500" />
+              Select a policy to chat or summarize
+            </span>
+            {onLoadSample && (
+              <button
+                type="button"
+                disabled={sampleLoading}
+                onClick={onLoadSample}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {sampleLoading ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin text-sky-600" />
+                    Loading demo...
+                  </>
+                ) : (
+                  <>Try Sample Policy</>
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {policiesLoading ? (

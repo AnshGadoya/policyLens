@@ -30,21 +30,47 @@ def _normalize_whitespace(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _ocr_page_with_gemini(page: fitz.Page) -> str:
+    """Extract text from a scanned/image-only PDF page using Gemini Vision."""
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        return ""
+    try:
+        client = get_genai_client()
+        pixmap = page.get_pixmap(dpi=150)
+        img_bytes = pixmap.tobytes("png")
+        response = client.models.generate_content(
+            model=settings.generation_model,
+            contents=[
+                types.Part.from_bytes(data=img_bytes, mime_type="image/png"),
+                "Extract all readable text from this policy document page verbatim. Return plain text only.",
+            ],
+        )
+        return _normalize_whitespace(response.text or "")
+    except Exception as exc:
+        logger.warning("Gemini Vision OCR failed for scanned page: %s", exc)
+        return ""
+
+
 def extract_pages(pdf_bytes: bytes) -> Tuple[int, List[Tuple[int, str]]]:
-    """Extract (1-based page_number, text) pairs from a text-based PDF."""
+    """Extract (1-based page_number, text) pairs from a PDF, using Vision OCR for scanned pages."""
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     try:
         page_count = len(doc)
         pages: List[Tuple[int, str]] = []
+        ocr_pages_used = 0
         for idx in range(page_count):
             raw_text = doc[idx].get_text("text")
             cleaned = _normalize_whitespace(raw_text)
+            if not cleaned and ocr_pages_used < 20:
+                cleaned = _ocr_page_with_gemini(doc[idx])
+                ocr_pages_used += 1
             if cleaned:
                 pages.append((idx + 1, cleaned))
         if not pages:
             raise ValueError(
                 "No extractable text found in this PDF. "
-                "Scanned/image-only PDFs require OCR and are not supported yet."
+                "If this is a scanned PDF, please ensure GEMINI_API_KEY is configured for OCR."
             )
         return page_count, pages
     finally:

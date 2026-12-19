@@ -30,6 +30,24 @@ export async function fetchPolicies() {
   return res.json();
 }
 
+export async function loadSamplePolicy() {
+  const res = await fetch(`${API_BASE}/policies/sample`, {
+    method: "POST",
+    headers: sessionHeaders(),
+  });
+  if (!res.ok) {
+    let message = "Failed to load sample policy";
+    try {
+      const err = await res.json();
+      message = err.detail || message;
+    } catch {
+      // ignore
+    }
+    throw new Error(message);
+  }
+  return res.json();
+}
+
 export async function deletePolicy(policyId) {
   const res = await fetch(`${API_BASE}/policies/${policyId}`, {
     method: "DELETE",
