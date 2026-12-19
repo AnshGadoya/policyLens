@@ -1,15 +1,216 @@
 """Vector similarity search and Gemini Flash grounded answering."""
 
 import json
-from typing import Dict, Iterator, List
+import logging
+from typing import Dict, Iterator, List, Type, TypeVar
 
-from google.genai import types
+import httpx
+from google.genai import errors, types
 from pydantic import BaseModel, Field
 
 from config import get_settings
 from db import get_db_connection, get_genai_client
 from ingest import embed_texts
 from prompts import SYSTEM_PROMPT, build_qa_prompt
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T", bound=BaseModel)
+
+
+def _should_fallback(exc: Exception) -> bool:
+    """Return True when Gemini is rate-limited (429) or unconfigured."""
+    if isinstance(exc, errors.ClientError) and exc.code == 429:
+        return True
+    return isinstance(exc, RuntimeError)
+
+
+def _groq_chat(
+    messages: List[Dict[str, str]],
+    temperature: float = 0.1,
+    json_mode: bool = False,
+) -> str:
+    """Call Groq OpenAI-compatible chat completions API."""
+    settings = get_settings()
+    payload: Dict[str, object] = {
+        "model": settings.groq_generation_model,
+        "messages": messages,
+        "temperature": temperature,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
+    with httpx.Client(timeout=60.0) as client:
+        resp = client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {settings.groq_api_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return (data["choices"][0]["message"]["content"] or "").strip()
+
+
+def _cloudflare_chat(
+    messages: List[Dict[str, str]],
+    temperature: float = 0.1,
+) -> str:
+    """Call Cloudflare Workers AI Llama chat completion endpoint."""
+    settings = get_settings()
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{settings.cloudflare_account_id}/ai/run/{settings.cloudflare_generation_model}"
+    )
+    with httpx.Client(timeout=60.0) as client:
+        resp = client.post(
+            url,
+            headers={
+                "Authorization": f"Bearer {settings.cloudflare_api_token}",
+                "Content-Type": "application/json",
+            },
+            json={"messages": messages, "temperature": temperature},
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        if not payload.get("success", True):
+            raise RuntimeError(f"Cloudflare AI error: {payload.get('errors')}")
+        result_val = payload.get("result", {}).get("response")
+        if isinstance(result_val, (dict, list)):
+            return json.dumps(result_val)
+        return (result_val or "").strip()
+
+
+def _fallback_chat(
+    prompt: str,
+    system_instruction: str,
+    temperature: float = 0.1,
+    json_mode: bool = False,
+) -> str:
+    """Try Groq first (if configured), then Cloudflare Workers AI Llama."""
+    settings = get_settings()
+    messages = [
+        {"role": "system", "content": system_instruction},
+        {"role": "user", "content": prompt},
+    ]
+    if settings.groq_api_key:
+        try:
+            return _groq_chat(messages, temperature=temperature, json_mode=json_mode)
+        except Exception as groq_exc:
+            logger.warning("Groq fallback failed (%s); trying Cloudflare.", groq_exc)
+            if not (settings.cloudflare_account_id and settings.cloudflare_api_token):
+                raise
+    if settings.cloudflare_account_id and settings.cloudflare_api_token:
+        return _cloudflare_chat(messages, temperature=temperature)
+    raise RuntimeError("No fallback LLM provider configured.")
+
+
+def _generate_text(prompt: str, system_instruction: str, temperature: float = 0.1) -> str:
+    """Generate plain text with Gemini, falling back to Groq or Cloudflare on 429."""
+    settings = get_settings()
+    try:
+        client = get_genai_client()
+        response = client.models.generate_content(
+            model=settings.generation_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=temperature,
+            ),
+        )
+        return (response.text or "").strip()
+    except (errors.ClientError, RuntimeError) as exc:
+        if _should_fallback(exc) and (
+            settings.groq_api_key
+            or (settings.cloudflare_account_id and settings.cloudflare_api_token)
+        ):
+            logger.warning("Gemini generation unavailable (%s); using fallback.", exc)
+            return _fallback_chat(prompt, system_instruction, temperature=temperature)
+        raise
+
+
+def _stream_text(prompt: str, system_instruction: str, temperature: float = 0.1) -> Iterator[str]:
+    """Stream text tokens from Gemini, falling back to Groq or Cloudflare on 429."""
+    settings = get_settings()
+    try:
+        client = get_genai_client()
+        stream = client.models.generate_content_stream(
+            model=settings.generation_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=temperature,
+            ),
+        )
+        for chunk in stream:
+            if chunk.text:
+                yield chunk.text
+    except (errors.ClientError, RuntimeError) as exc:
+        if _should_fallback(exc) and (
+            settings.groq_api_key
+            or (settings.cloudflare_account_id and settings.cloudflare_api_token)
+        ):
+            logger.warning("Gemini stream unavailable (%s); using fallback.", exc)
+            yield _fallback_chat(prompt, system_instruction, temperature=temperature)
+        else:
+            raise
+
+
+def _extract_json_object(raw_text: str) -> str:
+    """Strip markdown fences if a fallback model wraps JSON in ```json ... ```."""
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    return cleaned
+
+
+def _generate_json(
+    prompt: str,
+    system_instruction: str,
+    schema_cls: Type[T],
+    temperature: float = 0.1,
+) -> Dict[str, object]:
+    """Generate structured JSON matching schema_cls with Gemini or fallback LLM."""
+    settings = get_settings()
+    try:
+        client = get_genai_client()
+        response = client.models.generate_content(
+            model=settings.generation_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=temperature,
+                response_mime_type="application/json",
+                response_schema=schema_cls,
+            ),
+        )
+        return json.loads(response.text)
+    except (errors.ClientError, RuntimeError) as exc:
+        if _should_fallback(exc) and (
+            settings.groq_api_key
+            or (settings.cloudflare_account_id and settings.cloudflare_api_token)
+        ):
+            logger.warning("Gemini JSON unavailable (%s); using fallback.", exc)
+            schema_json = json.dumps(schema_cls.model_json_schema())
+            json_system = (
+                f"{system_instruction}\n\n"
+                f"Respond ONLY with valid JSON matching this JSON schema:\n{schema_json}"
+            )
+            raw = _fallback_chat(
+                prompt,
+                json_system,
+                temperature=temperature,
+                json_mode=True,
+            )
+            validated = schema_cls.model_validate_json(_extract_json_object(raw))
+            return validated.model_dump()
+        raise
 
 
 def search_chunks(policy_id: str, question: str, top_k: int = 5) -> List[Dict[str, object]]:
@@ -67,20 +268,11 @@ def answer_question(policy_id: str, question: str) -> Dict[str, object]:
             "citations": [],
         }
 
-    client = get_genai_client()
     prompt = build_qa_prompt(question, chunks)
-
-    response = client.models.generate_content(
-        model=settings.generation_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.1,
-        ),
-    )
+    answer_text = _generate_text(prompt, SYSTEM_PROMPT, temperature=0.1)
 
     return {
-        "answer": (response.text or "").strip(),
+        "answer": answer_text,
         "citations": [
             {
                 "page_number": c["page_number"],
@@ -112,21 +304,10 @@ def stream_answer_question(policy_id: str, question: str) -> Iterator[str]:
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
         return
 
-    client = get_genai_client()
     prompt = build_qa_prompt(question, chunks)
 
-    stream = client.models.generate_content_stream(
-        model=settings.generation_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.1,
-        ),
-    )
-
-    for chunk in stream:
-        if chunk.text:
-            yield f"data: {json.dumps({'type': 'token', 'text': chunk.text})}\n\n"
+    for text_chunk in _stream_text(prompt, SYSTEM_PROMPT, temperature=0.1):
+        yield f"data: {json.dumps({'type': 'token', 'text': text_chunk})}\n\n"
 
     yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
@@ -188,21 +369,7 @@ def generate_policy_brief(policy_id: str) -> Dict[str, object]:
         f"{excerpts}"
     )
 
-    settings = get_settings()
-    client = get_genai_client()
-    response = client.models.generate_content(
-        model=settings.generation_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.1,
-            response_mime_type="application/json",
-            response_schema=PolicyBrief,
-        ),
-    )
-
-    parsed = json.loads(response.text)
-    return parsed
+    return _generate_json(prompt, SYSTEM_PROMPT, PolicyBrief, temperature=0.1)
 
 
 class ComparisonRow(BaseModel):
@@ -278,20 +445,7 @@ def compare_policies(policy_a_id: str, policy_b_id: str) -> Dict[str, object]:
         f"=== POLICY B ({name_b}) ===\n{excerpts_b}"
     )
 
-    settings = get_settings()
-    client = get_genai_client()
-    response = client.models.generate_content(
-        model=settings.generation_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.1,
-            response_mime_type="application/json",
-            response_schema=PolicyComparison,
-        ),
-    )
-
-    parsed = json.loads(response.text)
+    parsed = _generate_json(prompt, SYSTEM_PROMPT, PolicyComparison, temperature=0.1)
     parsed["policy_a_name"] = name_a
     parsed["policy_b_name"] = name_b
     return parsed
@@ -336,17 +490,4 @@ def check_coverage_scenario(policy_id: str, scenario: str) -> Dict[str, object]:
         f"User Scenario: {scenario}"
     )
 
-    settings = get_settings()
-    client = get_genai_client()
-    response = client.models.generate_content(
-        model=settings.generation_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.1,
-            response_mime_type="application/json",
-            response_schema=ScenarioVerdict,
-        ),
-    )
-
-    return json.loads(response.text)
+    return _generate_json(prompt, SYSTEM_PROMPT, ScenarioVerdict, temperature=0.1)

@@ -15,10 +15,15 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 768
     generation_model: str = "gemini-3.5-flash-lite"
 
-    # Optional Cloudflare Workers AI fallback for embeddings (768 dims)
+    # Optional Cloudflare Workers AI fallback (embeddings + Llama generation)
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
     cloudflare_embedding_model: str = "@cf/baai/bge-base-en-v1.5"
+    cloudflare_generation_model: str = "@cf/meta/llama-3.1-8b-instruct-fast"
+
+    # Optional Groq fallback for fast Llama generation
+    groq_api_key: str = ""
+    groq_generation_model: str = "llama-3.3-70b-versatile"
 
     chunk_size: int = 1800
     chunk_overlap: int = 200
