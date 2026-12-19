@@ -7,12 +7,19 @@ create table if not exists policies (
   filename text not null,
   page_count int not null,
   embedding_provider text not null default 'gemini',
+  session_id text not null default '',
   created_at timestamptz not null default now()
 );
 
--- Safe migration if `policies` was created before `embedding_provider` existed
+-- Safe migrations if `policies` was created earlier
 alter table policies
   add column if not exists embedding_provider text not null default 'gemini';
+
+alter table policies
+  add column if not exists session_id text not null default '';
+
+create index if not exists idx_policies_session_id
+  on policies (session_id);
 
 create table if not exists policy_chunks (
   id bigserial primary key,

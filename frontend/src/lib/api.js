@@ -1,7 +1,29 @@
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const SESSION_STORAGE_KEY = "policylens_session_id";
+
+function getSessionId() {
+  let id = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!id) {
+    id =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+    localStorage.setItem(SESSION_STORAGE_KEY, id);
+  }
+  return id;
+}
+
+function sessionHeaders(extra = {}) {
+  return {
+    "X-Session-Id": getSessionId(),
+    ...extra,
+  };
+}
 
 export async function fetchPolicies() {
-  const res = await fetch(`${API_BASE}/policies`);
+  const res = await fetch(`${API_BASE}/policies`, {
+    headers: sessionHeaders(),
+  });
   if (!res.ok) {
     throw new Error("Failed to load policies");
   }
@@ -11,6 +33,7 @@ export async function fetchPolicies() {
 export async function deletePolicy(policyId) {
   const res = await fetch(`${API_BASE}/policies/${policyId}`, {
     method: "DELETE",
+    headers: sessionHeaders(),
   });
   if (!res.ok) {
     throw new Error("Failed to delete policy");
@@ -21,6 +44,7 @@ export async function deletePolicy(policyId) {
 export async function fetchPolicyBrief(policyId) {
   const res = await fetch(`${API_BASE}/policies/${policyId}/brief`, {
     method: "POST",
+    headers: sessionHeaders(),
   });
   if (!res.ok) {
     let message = "Failed to generate policy summary";
@@ -38,7 +62,7 @@ export async function fetchPolicyBrief(policyId) {
 export async function comparePolicies(policyAId, policyBId) {
   const res = await fetch(`${API_BASE}/policies/compare`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: sessionHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ policy_a_id: policyAId, policy_b_id: policyBId }),
   });
   if (!res.ok) {
@@ -57,7 +81,7 @@ export async function comparePolicies(policyAId, policyBId) {
 export async function checkScenario(policyId, scenario) {
   const res = await fetch(`${API_BASE}/policies/${policyId}/check-scenario`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: sessionHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ scenario }),
   });
   if (!res.ok) {
@@ -136,6 +160,7 @@ export function uploadPolicyWithProgress(file, onProgress, signal) {
     const formData = new FormData();
     formData.append("file", file);
     xhr.open("POST", `${API_BASE}/policies/upload`);
+    xhr.setRequestHeader("X-Session-Id", getSessionId());
     xhr.send(formData);
   });
 }
@@ -151,7 +176,7 @@ export async function askPolicyStream(
   try {
     const res = await fetch(`${API_BASE}/ask/stream`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: sessionHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ policy_id: policyId, question }),
     });
 

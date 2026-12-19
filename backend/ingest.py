@@ -208,7 +208,7 @@ def embed_texts(
     return vectors
 
 
-def ingest_pdf(filename: str, pdf_bytes: bytes) -> Dict[str, object]:
+def ingest_pdf(filename: str, pdf_bytes: bytes, session_id: str = "") -> Dict[str, object]:
     """Parse a PDF, embed its chunks, and store them in pgvector."""
     settings = get_settings()
     page_count, pages = extract_pages(pdf_bytes)
@@ -222,11 +222,11 @@ def ingest_pdf(filename: str, pdf_bytes: bytes) -> Dict[str, object]:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                insert into policies (filename, page_count, embedding_provider)
-                values (%s, %s, %s)
+                insert into policies (filename, page_count, embedding_provider, session_id)
+                values (%s, %s, %s, %s)
                 returning id::text
                 """,
-                (filename, page_count, provider_used),
+                (filename, page_count, provider_used, session_id),
             )
             policy_id = cur.fetchone()[0]
 
