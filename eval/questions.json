@@ -1,0 +1,18 @@
+[
+  {
+    "id": "q1",
+    "policy_id": "REPLACE_WITH_YOUR_POLICY_UUID",
+    "question": "Summarize what this document is about.",
+    "expected_pages": [1],
+    "expected_keywords": ["sample", "three"],
+    "should_refuse": false
+  },
+  {
+    "id": "q2_unanswerable",
+    "policy_id": "REPLACE_WITH_YOUR_POLICY_UUID",
+    "question": "What is the dental coverage limit in US dollars?",
+    "expected_pages": [],
+    "expected_keywords": ["not mentioned"],
+    "should_refuse": true
+  }
+]
