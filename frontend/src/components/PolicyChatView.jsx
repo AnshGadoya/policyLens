@@ -22,26 +22,125 @@ const STARTER_QUESTIONS = [
 ];
 
 /**
- * Render answer text with clickable [p. X] citation badges.
+ * Render inline markdown (**bold**, *italic*, `code`) and clickable [p. X] citation badges.
+ */
+function renderInlineWithCitations(text, onSelectPage, keyPrefix = "inline") {
+  const tokenRegex =
+    /(\[p\.\s*\d+(?:,\s*p\.\s*\d+)*\]|\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/gi;
+  const parts = text.split(tokenRegex);
+
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    const key = `${keyPrefix}-${idx}`;
+
+    const citeMatch = part.match(/^\[p\.\s*(\d+)(?:,\s*p\.\s*\d+)*\]$/i);
+    if (citeMatch) {
+      const pageNum = parseInt(citeMatch[1], 10);
+      return (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onSelectPage(pageNum)}
+          className="mx-0.5 inline-flex cursor-pointer items-center rounded-md bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-700 transition hover:bg-sky-200"
+          title={`Jump to page ${pageNum}`}
+        >
+          {part}
+        </button>
+      );
+    }
+
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={key} className="font-semibold text-slate-900">
+          {renderInlineWithCitations(part.slice(2, -2), onSelectPage, key)}
+        </strong>
+      );
+    }
+
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={key} className="italic text-slate-800">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={key}
+          className="rounded bg-slate-100 px-1 py-0.5 text-xs font-medium text-slate-800"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+
+    return <span key={key}>{part}</span>;
+  });
+}
+
+/**
+ * Render answer text with formatted markdown (headings, lists, bold) and clickable [p. X] badges.
  */
 function CitedAnswerText({ text, onSelectPage }) {
-  const parts = text.split(/(\[p\.\s*\d+(?:,\s*p\.\s*\d+)*\])/gi);
+  const lines = text.split("\n");
+
   return (
-    <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-      {parts.map((part, idx) => {
-        const match = part.match(/^\[p\.\s*(\d+)(?:,\s*p\.\s*\d+)*\]$/i);
-        if (!match) return <span key={idx}>{part}</span>;
-        const pageNum = parseInt(match[1], 10);
+    <div className="space-y-1.5 text-sm leading-relaxed text-slate-700">
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          return <div key={idx} className="h-1" />;
+        }
+
+        const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+        if (headingMatch) {
+          return (
+            <div key={idx} className="pt-1 font-semibold text-slate-900">
+              {renderInlineWithCitations(headingMatch[2], onSelectPage, `h-${idx}`)}
+            </div>
+          );
+        }
+
+        const bulletMatch = line.match(/^(\s*)[*-]\s+(.*)$/);
+        if (bulletMatch) {
+          const isNested = bulletMatch[1].length >= 2;
+          return (
+            <div
+              key={idx}
+              className={`flex items-start gap-2 ${isNested ? "pl-5" : "pl-1"}`}
+            >
+              <span
+                className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${
+                  isNested ? "bg-slate-400" : "bg-sky-500"
+                }`}
+              />
+              <div className="flex-1">
+                {renderInlineWithCitations(bulletMatch[2], onSelectPage, `b-${idx}`)}
+              </div>
+            </div>
+          );
+        }
+
+        const orderedMatch = line.match(/^(\s*)(\d+\.)\s+(.*)$/);
+        if (orderedMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="shrink-0 font-semibold text-slate-900">
+                {orderedMatch[2]}
+              </span>
+              <div className="flex-1">
+                {renderInlineWithCitations(orderedMatch[3], onSelectPage, `o-${idx}`)}
+              </div>
+            </div>
+          );
+        }
+
         return (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => onSelectPage(pageNum)}
-            className="mx-0.5 inline-flex cursor-pointer items-center rounded-md bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-700 transition hover:bg-sky-200"
-            title={`Jump to page ${pageNum}`}
-          >
-            {part}
-          </button>
+          <p key={idx}>
+            {renderInlineWithCitations(trimmed, onSelectPage, `p-${idx}`)}
+          </p>
         );
       })}
     </div>
