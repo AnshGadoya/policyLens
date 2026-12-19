@@ -14,10 +14,21 @@ from prompts import SYSTEM_PROMPT, build_qa_prompt
 
 def search_chunks(policy_id: str, question: str, top_k: int = 5) -> List[Dict[str, object]]:
     """Return top-k most relevant chunks for a question using cosine similarity."""
-    query_vector = embed_texts([question], task_type="RETRIEVAL_QUERY")[0]
-
     with get_db_connection() as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "select embedding_provider from policies where id = %s::uuid",
+                (policy_id,),
+            )
+            policy_row = cur.fetchone()
+            provider = policy_row[0] if policy_row and policy_row[0] else "gemini"
+
+            query_vector = embed_texts(
+                [question],
+                task_type="RETRIEVAL_QUERY",
+                provider=provider,
+            )[0]
+
             cur.execute(
                 """
                 select

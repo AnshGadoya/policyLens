@@ -1,15 +1,19 @@
 """PDF text extraction, chunking, and Gemini embedding ingestion."""
 
+import logging
 import re
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import fitz  # PyMuPDF
+import httpx
 from google.genai import errors, types
 
 from config import get_settings
 from db import get_db_connection, get_genai_client
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -92,17 +96,13 @@ def build_chunks(pages: List[Tuple[int, str]], chunk_size: int, overlap: int) ->
     return all_chunks
 
 
-def embed_texts(texts: List[str], task_type: str = "RETRIEVAL_DOCUMENT") -> List[List[float]]:
-    """Generate embeddings for a list of strings using gemini-embedding-001.
-
-    Automatically paces large PDFs and retries on 429 Free Tier rate limits
-    (100 embed requests/minute).
-    """
+def _embed_with_gemini(texts: List[str], task_type: str = "RETRIEVAL_DOCUMENT") -> List[List[float]]:
+    """Generate embeddings using Gemini (gemini-embedding-001) with Free Tier pacing."""
     settings = get_settings()
     client = get_genai_client()
     vectors: List[List[float]] = []
 
-    batch_size = 40
+    batch_size = 25
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
 
@@ -121,16 +121,90 @@ def embed_texts(texts: List[str], task_type: str = "RETRIEVAL_DOCUMENT") -> List
                 break
             except errors.ClientError as exc:
                 if exc.code == 429 and attempt < 3:
-                    # Wait for the Free Tier per-minute window to reset, then retry.
                     wait_seconds = 20 * (attempt + 1)
                     time.sleep(wait_seconds)
                     continue
                 raise
 
-        # Small pause between batches on large PDFs to stay under 100 req/min
         if i + batch_size < len(texts):
             time.sleep(1.5)
 
+    return vectors
+
+
+def _embed_with_cloudflare(texts: List[str]) -> List[List[float]]:
+    """Generate 768-dim embeddings via Cloudflare Workers AI (@cf/baai/bge-base-en-v1.5)."""
+    settings = get_settings()
+    if not settings.cloudflare_account_id or not settings.cloudflare_api_token:
+        raise RuntimeError(
+            "Cloudflare Workers AI credentials are not configured "
+            "(CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN)."
+        )
+
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{settings.cloudflare_account_id}/ai/run/{settings.cloudflare_embedding_model}"
+    )
+    headers = {
+        "Authorization": f"Bearer {settings.cloudflare_api_token}",
+        "Content-Type": "application/json",
+    }
+
+    vectors: List[List[float]] = []
+    batch_size = 50
+    with httpx.Client(timeout=60.0) as http_client:
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            resp = http_client.post(url, headers=headers, json={"text": batch})
+            resp.raise_for_status()
+            payload = resp.json()
+            if not payload.get("success", True):
+                raise RuntimeError(f"Cloudflare AI error: {payload.get('errors')}")
+            data = payload.get("result", {}).get("data", [])
+            vectors.extend([list(vec) for vec in data])
+
+    return vectors
+
+
+def embed_texts_with_fallback(
+    texts: List[str],
+    task_type: str = "RETRIEVAL_DOCUMENT",
+    provider: Optional[str] = None,
+) -> Tuple[List[List[float]], str]:
+    """Embed texts using the specified provider, or Gemini with Cloudflare fallback."""
+    settings = get_settings()
+    has_cloudflare = bool(settings.cloudflare_account_id and settings.cloudflare_api_token)
+
+    if provider == "cloudflare":
+        return _embed_with_cloudflare(texts), "cloudflare"
+    if provider == "gemini":
+        return _embed_with_gemini(texts, task_type=task_type), "gemini"
+
+    try:
+        return _embed_with_gemini(texts, task_type=task_type), "gemini"
+    except (errors.ClientError, RuntimeError) as exc:
+        is_rate_limit = isinstance(exc, errors.ClientError) and exc.code == 429
+        is_missing_key = isinstance(exc, RuntimeError)
+        if (is_rate_limit or is_missing_key) and has_cloudflare:
+            logger.warning(
+                "Gemini embedding unavailable (%s); falling back to Cloudflare Workers AI.",
+                exc,
+            )
+            return _embed_with_cloudflare(texts), "cloudflare"
+        raise
+
+
+def embed_texts(
+    texts: List[str],
+    task_type: str = "RETRIEVAL_DOCUMENT",
+    provider: str = "gemini",
+) -> List[List[float]]:
+    """Generate embeddings for a list of strings using the given provider."""
+    vectors, _ = embed_texts_with_fallback(
+        texts,
+        task_type=task_type,
+        provider=provider,
+    )
     return vectors
 
 
@@ -139,7 +213,7 @@ def ingest_pdf(filename: str, pdf_bytes: bytes) -> Dict[str, object]:
     settings = get_settings()
     page_count, pages = extract_pages(pdf_bytes)
     chunks = build_chunks(pages, settings.chunk_size, settings.chunk_overlap)
-    embeddings = embed_texts(
+    embeddings, provider_used = embed_texts_with_fallback(
         [c.content for c in chunks],
         task_type="RETRIEVAL_DOCUMENT",
     )
@@ -148,11 +222,11 @@ def ingest_pdf(filename: str, pdf_bytes: bytes) -> Dict[str, object]:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                insert into policies (filename, page_count)
-                values (%s, %s)
+                insert into policies (filename, page_count, embedding_provider)
+                values (%s, %s, %s)
                 returning id::text
                 """,
-                (filename, page_count),
+                (filename, page_count, provider_used),
             )
             policy_id = cur.fetchone()[0]
 
@@ -174,4 +248,5 @@ def ingest_pdf(filename: str, pdf_bytes: bytes) -> Dict[str, object]:
         "filename": filename,
         "page_count": page_count,
         "chunk_count": len(chunks),
+        "embedding_provider": provider_used,
     }

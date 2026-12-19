@@ -15,8 +15,13 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 768
     generation_model: str = "gemini-3.5-flash-lite"
 
-    chunk_size: int = 1200
-    chunk_overlap: int = 150
+    # Optional Cloudflare Workers AI fallback for embeddings (768 dims)
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_embedding_model: str = "@cf/baai/bge-base-en-v1.5"
+
+    chunk_size: int = 1800
+    chunk_overlap: int = 200
     top_k: int = 5
 
     cors_origins: List[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]

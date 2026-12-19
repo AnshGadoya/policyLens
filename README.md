@@ -27,7 +27,7 @@ Compare any two uploaded policies side-by-side in plain English.
 
 ## Features
 
-- **PDF Ingestion & Vector Indexing:** Extracts text per page using PyMuPDF (`fitz`), chunks with configurable size/overlap, generates 768-dimensional embeddings via `gemini-embedding-001`, and stores them in PostgreSQL with `pgvector` (HNSW cosine index).
+- **PDF Ingestion & Vector Indexing:** Extracts text per page using PyMuPDF (`fitz`), chunks with configurable size/overlap (`1800`/`200` by default), generates 768-dimensional embeddings via `gemini-embedding-001` (with automatic fallback to **Cloudflare Workers AI** `@cf/baai/bge-base-en-v1.5` if Gemini hits rate/daily limits), and stores them in PostgreSQL with `pgvector` (HNSW cosine index).
 - **Streaming Policy Q&A (`/ask/stream` & `/ask`):** Server-Sent Events (SSE) streaming answers strictly grounded in the uploaded document, complete with page-level citations and retrieved chunk excerpts.
 - **Plain-English Policy Brief (`/policies/{policy_id}/brief`):** Generates a structured 4-part summary of a policy with page references.
 - **"Am I Covered?" Scenario Checker (`/policies/{policy_id}/check-scenario`):** Evaluates real-life scenarios against the policy text.

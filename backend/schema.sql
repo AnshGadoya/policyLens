@@ -6,8 +6,13 @@ create table if not exists policies (
   id uuid primary key default gen_random_uuid(),
   filename text not null,
   page_count int not null,
+  embedding_provider text not null default 'gemini',
   created_at timestamptz not null default now()
 );
+
+-- Safe migration if `policies` was created before `embedding_provider` existed
+alter table policies
+  add column if not exists embedding_provider text not null default 'gemini';
 
 create table if not exists policy_chunks (
   id bigserial primary key,
