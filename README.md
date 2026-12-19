@@ -28,7 +28,10 @@ Compare any two uploaded policies side-by-side in plain English.
 ## Features
 
 - **PDF Ingestion & Vector Indexing:** Extracts text per page using PyMuPDF (`fitz`), chunks with configurable size/overlap (`1800`/`200` by default), generates 768-dimensional embeddings via `gemini-embedding-001` (with automatic fallback to **Cloudflare Workers AI** `@cf/baai/bge-base-en-v1.5` if Gemini hits rate/daily limits), and stores them in PostgreSQL with `pgvector` (HNSW cosine index).
-- **Streaming Policy Q&A (`/ask/stream` & `/ask`):** Server-Sent Events (SSE) streaming answers strictly grounded in the uploaded document, complete with page-level citations and retrieved chunk excerpts.
+- **Streaming Policy Q&A (`/ask/stream` & `/ask`):** Server-Sent Events (SSE) streaming answers strictly grounded in the uploaded document, formatted with markdown and clickable page-level citations (`[p. X]`), plus retrieved chunk excerpts.
+- **Automatic Multi-Provider Fallback:**
+  - **Embeddings:** `gemini-embedding-001` → **Cloudflare Workers AI** (`@cf/baai/bge-base-en-v1.5`, 768 dims), tracked per policy in `policies.embedding_provider`.
+  - **Generation (Q&A, Brief, Compare, Scenario Check):** `gemini-3.5-flash-lite` → **Groq** (`llama-3.3-70b-versatile`, if `GROQ_API_KEY` is set) → **Cloudflare Workers AI** (`@cf/meta/llama-3.1-8b-instruct-fast`).
 - **Plain-English Policy Brief (`/policies/{policy_id}/brief`):** Generates a structured 4-part summary of a policy with page references.
 - **"Am I Covered?" Scenario Checker (`/policies/{policy_id}/check-scenario`):** Evaluates real-life scenarios against the policy text.
 - **Side-by-Side Policy Comparison (`/policies/compare`):** Compares two indexed policies to highlight differences in coverage, limits, and exclusions.
@@ -41,7 +44,9 @@ Compare any two uploaded policies side-by-side in plain English.
 - **Frontend:** React 19, Vite, Tailwind CSS v4, Framer Motion, Lucide React
 - **Backend:** FastAPI, Uvicorn, Pydantic Settings, PyMuPDF (`pymupdf`), `google-genai`
 - **Database:** PostgreSQL with `pgvector` (Supabase-compatible)
-- **AI Models:** Google Gemini (`gemini-embedding-001` for embeddings, `gemini-3.5-flash-lite` for generation)
+- **AI Models:**
+  - **Primary:** Google Gemini (`gemini-embedding-001` for embeddings, `gemini-3.5-flash-lite` for generation)
+  - **Fallbacks:** Groq (`llama-3.3-70b-versatile`) & Cloudflare Workers AI (`@cf/baai/bge-base-en-v1.5`, `@cf/meta/llama-3.1-8b-instruct-fast`)
 
 ---
 
