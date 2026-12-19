@@ -2,6 +2,8 @@
 
 AI-powered policy Q&A web application using Retrieval-Augmented Generation (RAG) with page-level citations, plain-English policy briefs, coverage scenario checks, and side-by-side policy comparison.
 
+**Live Demo:** [policylens.tybca234.workers.dev](https://policylens.tybca234.workers.dev/)
+
 > **Disclaimer:** Answers are an AI-generated guide for reading convenience only, not legal or insurance advice.
 
 ---
