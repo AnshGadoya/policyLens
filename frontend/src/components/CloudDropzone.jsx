@@ -1,6 +1,14 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, FileText, Sparkles, Trash2, UploadCloud } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  FileText,
+  MessageSquareText,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+} from "lucide-react";
 
 function FlyingPdfCard({ index }) {
   const xOffset = (index % 3 - 1) * 42;
@@ -191,16 +199,16 @@ export default function CloudDropzone({
 
       {/* Recent Policies Strip */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-slate-800">Recent Policies</h3>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
               {policies.length}
             </span>
           </div>
-          <span className="flex items-center gap-1 text-xs text-slate-400">
-            <Sparkles className="h-3.5 w-3.5 text-sky-500" />
-            Click any policy to ask questions
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700">
+            <Sparkles className="h-3 w-3 text-sky-500" />
+            Select a policy to chat or summarize
           </span>
         </div>
 
@@ -209,7 +217,7 @@ export default function CloudDropzone({
             No policies uploaded yet. Drop a PDF above to get started.
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
             <AnimatePresence>
               {policies.map((policy) => {
                 const isSelected = policy.id === selectedPolicyId;
@@ -221,11 +229,13 @@ export default function CloudDropzone({
                     initial={{ opacity: 0, y: -12, scale: 0.94 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
+                    whileHover={{ y: -3 }}
+                    whileTap={{ scale: 0.98 }}
                     onClick={() => onSelectPolicy(policy)}
-                    className={`group relative flex cursor-pointer flex-col justify-between rounded-xl border p-3 transition-all ${
+                    className={`group relative flex cursor-pointer flex-col justify-between rounded-xl border p-3.5 transition-all ${
                       isSelected
                         ? "border-sky-400 bg-sky-50/70 ring-2 ring-sky-200/70"
-                        : "border-slate-200/80 bg-slate-50/60 hover:border-sky-300 hover:bg-white hover:shadow-sm"
+                        : "border-slate-200/80 bg-slate-50/60 hover:border-sky-300 hover:bg-white hover:shadow-md hover:shadow-sky-500/10"
                     }`}
                   >
                     {isNew && (
@@ -235,7 +245,7 @@ export default function CloudDropzone({
                     )}
 
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-50 text-rose-500">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-50 text-rose-500 transition-transform group-hover:scale-105">
                         <FileText className="h-5 w-5" />
                       </div>
                       <button
@@ -245,7 +255,7 @@ export default function CloudDropzone({
                           onDeletePolicy(policy.id);
                         }}
                         title="Delete policy"
-                        className="rounded-md p-1 text-slate-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-500 group-hover:opacity-100"
+                        className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 sm:opacity-0 sm:group-hover:opacity-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -258,6 +268,14 @@ export default function CloudDropzone({
                       <p className="mt-0.5 text-[11px] text-slate-400">
                         {policy.page_count} {policy.page_count === 1 ? "page" : "pages"}
                       </p>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between border-t border-slate-200/60 pt-2.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 transition-colors group-hover:text-sky-700">
+                        <MessageSquareText className="h-3.5 w-3.5" />
+                        Ask AI
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 text-sky-500 transition-transform duration-200 group-hover:translate-x-1" />
                     </div>
                   </motion.div>
                 );
